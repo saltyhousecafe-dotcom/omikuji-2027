@@ -1,0 +1,1149 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <!-- スマホ（Xのアプリ内ブラウザ等）でも崩れず表示するための設定 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>2027年 新春おみくじ</title>
+  <style>
+    /* ==========================================================================
+       和モダン・カラー設定（色味を変えたい場合はここを編集してください）
+       ========================================================================== */
+    :root {
+      --bg-washi: #faf6ee;           /* 温かみのある和紙クリーム */
+      --bg-card: #fffdf9;            /* カード背景の生成り色 */
+      --color-vermilion: #c93a30;    /* 上品な朱色（メインボタン等） */
+      --color-vermilion-dark: #a62b22;
+      --color-gold: #c89b3c;         /* アンティークゴールド */
+      --color-gold-light: #e7d5ad;   /* 淡い金の枠線用 */
+      --color-ink: #2b2623;          /* 深い墨色（本文） */
+      --color-ink-muted: #6e645d;    /* 落ち着いた補助テキスト色 */
+      --color-x: #14171a;            /* Xシェアボタン色 */
+      --radius-lg: 20px;
+      --radius-md: 14px;
+      --shadow-card: 0 12px 32px rgba(43, 38, 35, 0.08), 0 2px 8px rgba(200, 155, 60, 0.14);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    /* 背景：和紙クリーム＋さりげない伝統幾何学ドット模様 */
+    body {
+      font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+      background-color: var(--bg-washi);
+      background-image:
+        radial-gradient(rgba(200, 155, 60, 0.14) 1px, transparent 1px),
+        radial-gradient(rgba(201, 58, 48, 0.06) 1px, transparent 1px);
+      background-size: 28px 28px;
+      background-position: 0 0, 14px 14px;
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 14px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* 紙吹雪用の全画面Canvas（クリックを絶対に邪魔しないよう pointer-events: none） */
+    #confetti-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 999;
+    }
+
+    /* ==========================================================================
+       メインカード（スマホ縦長に最適化・PCでも中央に美しく配置）
+       ========================================================================== */
+    .card {
+      position: relative;
+      width: 100%;
+      max-width: 440px;
+      background-color: var(--bg-card);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-card);
+      border: 1.5px solid var(--color-gold-light);
+      padding: 28px 20px 22px;
+      text-align: center;
+      overflow: hidden;
+      z-index: 10;
+      transition: box-shadow 0.4s ease, border-color 0.4s ease;
+    }
+
+    /* カード上部の朱・金の飾り帯（装飾要素には必ず pointer-events: none） */
+    .card::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 6px;
+      background: linear-gradient(90deg, var(--color-vermilion) 0%, var(--color-gold) 50%, var(--color-vermilion) 100%);
+      pointer-events: none;
+    }
+
+    /* 内側の細い金枠（おみくじ札のような品格） */
+    .card-inner {
+      position: relative;
+      border: 1px solid rgba(200, 155, 60, 0.38);
+      border-radius: var(--radius-md);
+      padding: 22px 16px 20px;
+      z-index: 2;
+    }
+
+    /* 見出し周り */
+    .kicker {
+      display: inline-block;
+      font-size: 0.78rem;
+      letter-spacing: 0.22em;
+      color: var(--color-gold);
+      border-bottom: 1px solid var(--color-gold-light);
+      padding-bottom: 2px;
+      margin-bottom: 8px;
+      font-weight: 700;
+    }
+
+    .app-title {
+      font-size: 1.55rem;
+      font-weight: 800;
+      color: var(--color-ink);
+      letter-spacing: 0.08em;
+      margin-bottom: 6px;
+    }
+
+    .app-subtitle {
+      font-size: 0.9rem;
+      color: var(--color-ink-muted);
+      margin-bottom: 20px;
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+    }
+
+    /* ==========================================================================
+       画面切り替え（スタート画面 / 結果画面）
+       ========================================================================== */
+    .screen {
+      display: none;
+    }
+
+    .screen.is-active {
+      display: block;
+      animation: fadeInUp 0.38s ease-out;
+    }
+
+    @keyframes fadeInUp {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* ==========================================================================
+       イラスト表示枠（1:1正方形・縦長/横長どんな絵でも object-fit: contain で綺麗に収まる）
+       ========================================================================== */
+    .illust-stage {
+      position: relative;
+      width: 100%;
+      margin: 0 auto 20px;
+    }
+
+    .illust-frame {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      background-color: #f6efe2;
+      border: 1.5px solid var(--color-gold-light);
+      border-radius: var(--radius-md);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: 8px;
+      z-index: 2;
+    }
+
+    .illust-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      border-radius: 8px;
+      user-select: none;
+    }
+
+    /* 表紙（おみくじ筒）専用：白背景PNGでも透過PNGでも和紙に美しく馴染ませる */
+    #cover-frame {
+      background: radial-gradient(circle at 50% 48%, #ffffff 0%, #faf3e4 78%, #f4ead6 100%);
+      padding: 14px;
+    }
+
+    #cover-img {
+      mix-blend-mode: multiply;
+      filter: drop-shadow(0 6px 12px rgba(43, 38, 35, 0.08));
+      transform-origin: center 72%;
+      will-change: transform;
+    }
+
+    /* ==========================================================================
+       抽選中のシャカシャカ揺れアニメーション（おみくじ筒そのものが約1.3秒振られる）
+       ========================================================================== */
+    .is-shaking {
+      animation: shakaShaka 0.22s ease-in-out infinite;
+    }
+
+    @keyframes shakaShaka {
+      0%   { transform: translate(0, 0) rotate(0deg); }
+      20%  { transform: translate(-4px, -7px) rotate(-7deg); }
+      40%  { transform: translate(3px, 2px) rotate(4deg); }
+      60%  { transform: translate(5px, -8px) rotate(7deg); }
+      80%  { transform: translate(-3px, 2px) rotate(-4deg); }
+      100% { transform: translate(0, 0) rotate(0deg); }
+    }
+
+    @keyframes shakaShaka {
+      0%   { transform: rotate(0deg) translateY(0); }
+      25%  { transform: rotate(-6deg) translateY(-5px); }
+      50%  { transform: rotate(0deg) translateY(0); }
+      75%  { transform: rotate(6deg) translateY(-5px); }
+      100% { transform: rotate(0deg) translateY(0); }
+    }
+
+    .drawing-status {
+      display: none;
+      padding: 12px 8px;
+    }
+
+    .drawing-status.is-visible {
+      display: block;
+    }
+
+    .drawing-text {
+      font-size: 1.02rem;
+      font-weight: 700;
+      color: var(--color-vermilion);
+      letter-spacing: 0.1em;
+      animation: pulseText 0.55s ease-in-out infinite alternate;
+    }
+
+    @keyframes pulseText {
+      from { opacity: 0.6; }
+      to   { opacity: 1; }
+    }
+
+    /* ==========================================================================
+       結果画面の要素
+       ========================================================================== */
+    .rank-badge-wrap {
+      margin-bottom: 14px;
+    }
+
+    .rank-badge {
+      display: inline-block;
+      padding: 6px 28px;
+      border-radius: 999px;
+      color: #ffffff;
+      font-size: 1.38rem;
+      font-weight: 800;
+      letter-spacing: 0.2em;
+      text-indent: 0.2em;
+      background-color: var(--color-vermilion);
+      box-shadow: 0 4px 12px rgba(43, 38, 35, 0.14);
+    }
+
+    .result-headline {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--color-ink);
+      margin-bottom: 10px;
+      line-height: 1.45;
+    }
+
+    .result-message {
+      font-size: 0.92rem;
+      color: var(--color-ink-muted);
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+      text-align: left;
+      background-color: rgba(250, 246, 238, 0.9);
+      padding: 12px 14px;
+      border-radius: 10px;
+      border-left: 3px solid var(--color-gold);
+      margin-bottom: 16px;
+    }
+
+    .lucky-box {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      background-color: #fff9ec;
+      border: 1px dashed var(--color-gold);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 22px;
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+      font-size: 0.88rem;
+    }
+
+    .lucky-label {
+      font-weight: 700;
+      color: var(--color-gold);
+    }
+
+    .lucky-value {
+      font-weight: 700;
+      color: var(--color-ink);
+    }
+
+    /* ==========================================================================
+       大吉だけの特別演出（金色グロー・光沢メタリックバッジ・回転する金色の光背）
+       ※ 装飾要素にはすべて pointer-events: none を設定し、操作を妨げません
+       ========================================================================== */
+    .daikichi-halo {
+      display: none;
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 126%;
+      height: 126%;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      background: repeating-conic-gradient(
+        from 0deg,
+        rgba(255, 215, 0, 0.30) 0deg 12deg,
+        rgba(255, 243, 176, 0.04) 12deg 24deg
+      );
+      -webkit-mask-image: radial-gradient(circle, rgba(0, 0, 0, 1) 25%, rgba(0, 0, 0, 0) 70%);
+      mask-image: radial-gradient(circle, rgba(0, 0, 0, 1) 25%, rgba(0, 0, 0, 0) 70%);
+      pointer-events: none;
+      z-index: 1;
+      animation: rotateHalo 18s linear infinite;
+    }
+
+    @keyframes rotateHalo {
+      from { transform: translate(-50%, -50%) rotate(0deg); }
+      to   { transform: translate(-50%, -50%) rotate(360deg); }
+    }
+
+    .card.is-daikichi {
+      border-color: #d4af37;
+      box-shadow:
+        0 12px 36px rgba(212, 175, 55, 0.36),
+        0 0 0 3px rgba(255, 215, 0, 0.25),
+        0 0 30px rgba(255, 215, 0, 0.42);
+      animation: daikichiCardGlow 2.4s ease-in-out infinite alternate;
+    }
+
+    @keyframes daikichiCardGlow {
+      from {
+        box-shadow:
+          0 12px 36px rgba(212, 175, 55, 0.32),
+          0 0 0 3px rgba(255, 215, 0, 0.22),
+          0 0 24px rgba(255, 215, 0, 0.36);
+      }
+      to {
+        box-shadow:
+          0 14px 42px rgba(212, 175, 55, 0.54),
+          0 0 0 4px rgba(255, 215, 0, 0.46),
+          0 0 42px rgba(255, 215, 0, 0.62);
+      }
+    }
+
+    .card.is-daikichi .daikichi-halo {
+      display: block;
+    }
+
+    .card.is-daikichi #screen-result .illust-frame {
+      border-color: #d4af37;
+      box-shadow: 0 0 18px rgba(255, 215, 0, 0.34);
+    }
+
+    .card.is-daikichi .rank-badge {
+      background: linear-gradient(110deg, #b8860b 0%, #ffd700 28%, #fff7c2 50%, #d4af37 72%, #b8860b 100%);
+      background-size: 220% 100%;
+      color: #4a2e00;
+      border: 1px solid #fff3b0;
+      box-shadow: 0 4px 16px rgba(212, 175, 55, 0.55);
+      animation: goldShimmer 2.6s linear infinite;
+    }
+
+    @keyframes goldShimmer {
+      0%   { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+
+    /* ==========================================================================
+       ボタン類（確実にタップ・クリックできるよう position: relative と z-index を明示）
+       ========================================================================== */
+    .btn-group {
+      position: relative;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .btn {
+      position: relative;
+      z-index: 20;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 15px 20px;
+      border-radius: 999px;
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      border: none;
+      text-decoration: none;
+      transition: transform 0.12s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+      pointer-events: none;
+      transform: none;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--color-vermilion) 0%, #dc493d 100%);
+      color: #ffffff;
+      box-shadow: 0 5px 16px rgba(201, 58, 48, 0.30);
+    }
+
+    .btn-primary:hover {
+      background: linear-gradient(135deg, var(--color-vermilion-dark) 0%, var(--color-vermilion) 100%);
+    }
+
+    .btn-x {
+      background-color: var(--color-x);
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(20, 23, 26, 0.22);
+    }
+
+    .btn-x:hover {
+      background-color: #2b3036;
+    }
+
+    .btn-secondary {
+      background-color: transparent;
+      color: var(--color-ink);
+      border: 1.5px solid var(--color-gold);
+    }
+
+    .btn-secondary:hover {
+      background-color: rgba(200, 155, 60, 0.10);
+    }
+
+    /* フッター */
+    .footer-credit {
+      position: relative;
+      z-index: 2;
+      margin-top: 16px;
+      font-size: 0.78rem;
+      color: var(--color-ink-muted);
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+      letter-spacing: 0.04em;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 大吉限定の豪華な紙吹雪を描画する全画面Canvas -->
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+  <!-- メインカード -->
+  <main id="main-card" class="card">
+    <div class="card-inner">
+
+      <!-- ================================================================
+           1. スタート画面 & 抽選中画面
+           ================================================================ -->
+      <section id="screen-start" class="screen is-active" aria-live="polite">
+        <span class="kicker">謹賀新年</span>
+        <h1 id="ui-title" class="app-title">2027年 新春おみくじ</h1>
+        <p id="ui-subtitle" class="app-subtitle">今年の運勢を占おう！</p>
+
+        <!-- 表紙イラスト枠（抽選中はここがシャカシャカ揺れます） -->
+        <div class="illust-stage">
+          <div id="cover-frame" class="illust-frame">
+            <img id="cover-img" class="illust-img" src="" alt="おみくじの表紙イラスト">
+          </div>
+        </div>
+
+        <!-- スタート時のボタン -->
+        <div id="start-controls" class="btn-group">
+          <button id="btn-draw" type="button" class="btn btn-primary">
+            おみくじを引く
+          </button>
+        </div>
+
+        <!-- 抽選中の表示 -->
+        <div id="drawing-status" class="drawing-status">
+          <p class="drawing-text">シャカシャカ… 運勢を占っています…</p>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           2. 結果画面
+           ================================================================ -->
+      <section id="screen-result" class="screen" aria-live="polite">
+        <span class="kicker">2027年の運勢</span>
+
+        <!-- 運勢バッジ -->
+        <div class="rank-badge-wrap">
+          <span id="result-badge" class="rank-badge">大吉</span>
+        </div>
+
+        <!-- 結果イラスト枠（大吉の時は背後に金色の光背が回転します） -->
+        <div class="illust-stage">
+          <div class="daikichi-halo" aria-hidden="true"></div>
+          <div class="illust-frame">
+            <img id="result-img" class="illust-img" src="" alt="おみくじ結果のイラスト">
+          </div>
+        </div>
+
+        <!-- 見出し・ひとことメッセージ -->
+        <h2 id="result-headline" class="result-headline">最高のスタート！</h2>
+        <p id="result-message" class="result-message">ここに運勢メッセージが表示されます。</p>
+
+        <!-- ラッキーアイテム -->
+        <div class="lucky-box">
+          <span class="lucky-label">ラッキーアイテム：</span>
+          <span id="result-lucky" class="lucky-value">熱い緑茶</span>
+        </div>
+
+        <!-- アクションボタン -->
+        <div class="btn-group">
+          <a id="btn-share-x" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-x">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+            </svg>
+            <span>Xで結果をシェア</span>
+          </a>
+          <button id="btn-retry" type="button" class="btn btn-secondary">
+            もう一度引く
+          </button>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- クレジット表記 -->
+    <footer id="ui-credit" class="footer-credit">©2027 saltyhouse_cafe</footer>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // =========================================================================
+      // ▼▼▼ ここを書き換えて自由にカスタマイズしてください ▼▼▼
+      // =========================================================================
+
+      /**
+       * アプリの基本設定
+       */
+      const APP_CONFIG = {
+        title: "2027年 新春おみくじ",               // タイトル
+        subtitle: "今年の運勢を占おう！",            // サブタイトル
+        // 表紙のおみくじ筒イラストのファイルパス
+        // ※公開時にフォルダ構成を変える場合は "images/13816.png" や "images/cover.png" 等に書き換えてください
+        coverImage: "13816.png",
+        hashtags: "2027年おみくじ,新春おみくじ",     // Xシェア用ハッシュタグ（カンマ区切り・#不要）
+        shareUrl: "",                               // シェアするURL（空欄なら公開ページのURLを自動取得）
+        credit: "©2027 saltyhouse_cafe"                  // 下部のクレジット表記
+      };
+
+      /**
+       * おみくじの運勢リスト
+       * - weight: 出現しやすさの重み（数字が大きいほど出やすい）
+       *   ※大吉の豪華演出をすぐ確認したい場合は、大吉以外の weight を一時的に 0 にしてください
+       * - image: ご自身のイラストのパス（ファイルが未配置でも和風SVGが自動表示されます）
+       * - isDaikichi: true の運勢だけ豪華な紙吹雪＋金色カード演出が発動します
+       */
+      const FORTUNES = [
+        {
+          id: "daikichi",
+          label: "大吉",
+          weight: 20,
+          image: "images/daikichi.png",
+          headline: "願いが次々叶う、最高の一年！",
+          message: "直感を信じて一歩踏み出すと、思わぬ素敵なご縁やチャンスが舞い込みます。やってみたかったことに思い切って挑戦してみて！",
+          luckyItem: "金色のアクセサリー・みかん",
+          isDaikichi: true,
+          color: "#c93a30"
+        },
+        {
+          id: "chukichi",
+          label: "中吉",
+          weight: 25,
+          image: "images/chukichi.png",
+          headline: "コツコツが実を結ぶ、充実の一年",
+          message: "これまで続けてきたことが評価されやすい運気です。身近な人への小さな感謝を言葉にすると、さらに良い流れがやってきます。",
+          luckyItem: "お気に入りのマグカップ",
+          isDaikichi: false,
+          color: "#d46a28"
+        },
+        {
+          id: "kichi",
+          label: "吉",
+          weight: 25,
+          image: "images/kichi.png",
+          headline: "マイペースがいちばん！整う一年",
+          message: "焦らず自分のリズムを大切にすることで、物事がスムーズに進みます。休日はしっかりリフレッシュするのが開運のカギ。",
+          luckyItem: "ふかふかの靴下・入浴剤",
+          isDaikichi: false,
+          color: "#4b7f52"
+        },
+        {
+          id: "shokichi",
+          label: "小吉",
+          weight: 20,
+          image: "images/shokichi.png",
+          headline: "ほっこり幸せが見つかる穏やかな一年",
+          message: "大きな波はなくても、日常の中に小さなラッキーがたくさん転がっています。美味しいものを食べてゆっくり英気を養おう。",
+          luckyItem: "あたたかい緑茶・和菓子",
+          isDaikichi: false,
+          color: "#c89b3c"
+        },
+        {
+          id: "suekichi",
+          label: "末吉",
+          weight: 10,
+          image: "images/suekichi.png",
+          headline: "後半に向けてグングン上昇する一年！",
+          message: "今は力を蓄える準備期間。春から夏にかけて嬉しい展開が待っています。新しい趣味や学びを始めてみるのもおすすめです。",
+          luckyItem: "新しいノートとペン",
+          isDaikichi: false,
+          color: "#4a6b82"
+        }
+      ];
+
+      // =========================================================================
+      // ▲▲▲ カスタマイズエリアはここまで ▲▲▲
+      // =========================================================================
+
+      // DOM要素の取得（HTMLのIDと1対1で一致）
+      const mainCard = document.getElementById("main-card");
+      const screenStart = document.getElementById("screen-start");
+      const screenResult = document.getElementById("screen-result");
+
+      const uiTitle = document.getElementById("ui-title");
+      const uiSubtitle = document.getElementById("ui-subtitle");
+      const uiCredit = document.getElementById("ui-credit");
+
+      const coverFrame = document.getElementById("cover-frame");
+      const coverImg = document.getElementById("cover-img");
+      const startControls = document.getElementById("start-controls");
+      const drawingStatus = document.getElementById("drawing-status");
+      const btnDraw = document.getElementById("btn-draw");
+
+      const resultBadge = document.getElementById("result-badge");
+      const resultImg = document.getElementById("result-img");
+      const resultHeadline = document.getElementById("result-headline");
+      const resultMessage = document.getElementById("result-message");
+      const resultLucky = document.getElementById("result-lucky");
+      const btnShareX = document.getElementById("btn-share-x");
+      const btnRetry = document.getElementById("btn-retry");
+
+      // 抽選状態の管理
+      let isDrawing = false;
+      let drawTimeoutId = null;
+
+      /**
+       * SVG文字列を安全な Data URI に変換する関数
+       */
+      function svgToDataUri(svgString) {
+        return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svgString.trim());
+      }
+
+      /**
+       * 画像ファイルが未配置のときに自動表示する和モダンSVGを生成する関数
+       */
+      function buildPlaceholderDataUri(label, accentColor, isCover) {
+        const color = accentColor || "#c93a30";
+        const text = String(label || "");
+
+        if (isCover) {
+          // 13816.png（木製六角筒・赤縁・紅白紐・直線閉じ目＆ω口のサルの顔・縦書き「おみくじ」・青海波）を再現したフォールバックSVG
+          const coverSvg = `
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 280">
+              <defs>
+                <linearGradient id="woodMain" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#e9c893"/>
+                  <stop offset="50%" stop-color="#f3d9a8"/>
+                  <stop offset="100%" stop-color="#dfb87e"/>
+                </linearGradient>
+                <linearGradient id="woodSideL" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#f3d9a8"/>
+                  <stop offset="100%" stop-color="#e3be86"/>
+                </linearGradient>
+                <linearGradient id="woodSideR" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#d7ae72"/>
+                  <stop offset="100%" stop-color="#c69859"/>
+                </linearGradient>
+                <pattern id="seigaiha" width="22" height="11" patternUnits="userSpaceOnUse">
+                  <path d="M0 11 A11 11 0 0 1 22 11 M4 11 A7 7 0 0 1 18 11 M8 11 A3 3 0 0 1 14 11" fill="none" stroke="#c93a30" stroke-width="1.2" opacity="0.68"/>
+                </pattern>
+              </defs>
+              <!-- 筒の底（赤い縁） -->
+              <polygon points="82,248 110,264 170,264 198,248 198,236 82,236" fill="#c93a30" stroke="#4a2518" stroke-width="2.5" stroke-linejoin="round"/>
+              <!-- 六角筒の3面 -->
+              <polygon points="84,56 112,68 112,248 84,236" fill="url(#woodSideL)" stroke="#4a2518" stroke-width="2.2" stroke-linejoin="round"/>
+              <polygon points="112,68 168,68 168,248 112,248" fill="url(#woodMain)" stroke="#4a2518" stroke-width="2.2" stroke-linejoin="round"/>
+              <polygon points="168,68 196,56 196,236 168,248" fill="url(#woodSideR)" stroke="#4a2518" stroke-width="2.2" stroke-linejoin="round"/>
+              <!-- 下部の青海波模様 -->
+              <polygon points="86,210 111,220 111,246 86,235" fill="url(#seigaiha)"/>
+              <polygon points="113,220 167,220 167,246 113,246" fill="url(#seigaiha)"/>
+              <polygon points="169,220 194,210 194,235 169,246" fill="url(#seigaiha)"/>
+              <!-- 上部の赤い縁＆天板＆穴 -->
+              <polygon points="82,48 110,32 170,32 198,48 198,60 170,74 110,74 82,60" fill="#c93a30" stroke="#4a2518" stroke-width="2.5" stroke-linejoin="round"/>
+              <polygon points="90,48 114,36 166,36 190,48 166,62 114,62" fill="#f0d39f" stroke="#4a2518" stroke-width="1.8" stroke-linejoin="round"/>
+              <ellipse cx="140" cy="49" rx="22" ry="7.5" fill="#5c3622" stroke="#4a2518" stroke-width="1.8"/>
+              <!-- 紅白の組紐＆蝶結び＆房 -->
+              <path d="M84,65 Q140,86 196,65" fill="none" stroke="#c93a30" stroke-width="6" stroke-linecap="round"/>
+              <path d="M84,65 Q140,86 196,65" fill="none" stroke="#ffffff" stroke-width="5" stroke-dasharray="6 6" stroke-linecap="round"/>
+              <path d="M84,65 Q140,86 196,65" fill="none" stroke="#4a2518" stroke-width="1" opacity="0.45"/>
+              <!-- 蝶結び -->
+              <g transform="translate(182, 74)">
+                <path d="M0,0 C-14,-10 -22,4 -6,10 Z" fill="#c93a30" stroke="#4a2518" stroke-width="1.6"/>
+                <path d="M0,0 C14,-14 24,0 8,8 Z" fill="#ffffff" stroke="#4a2518" stroke-width="1.6"/>
+                <path d="M-2,6 L-8,26" stroke="#c93a30" stroke-width="4" stroke-linecap="round"/>
+                <path d="M4,6 L14,24" stroke="#c93a30" stroke-width="4" stroke-linecap="round"/>
+                <polygon points="-12,24 -4,24 -2,38 -14,38" fill="#c93a30" stroke="#4a2518" stroke-width="1.4"/>
+                <polygon points="10,22 18,22 21,35 9,35" fill="#c93a30" stroke="#4a2518" stroke-width="1.4"/>
+                <circle cx="1" cy="2" r="4.5" fill="#c93a30" stroke="#4a2518" stroke-width="1.5"/>
+              </g>
+              <!-- サルのぬいぐるみの顔（直線閉じ目・鼻なし・頬ピンク・ω口） -->
+              <g transform="translate(140, 134)">
+                <!-- 左右の耳 -->
+                <circle cx="-25" cy="0" r="8" fill="#f7d7be" stroke="#4a2518" stroke-width="2"/>
+                <circle cx="-25" cy="0" r="4.2" fill="#e5b394"/>
+                <circle cx="25" cy="0" r="8" fill="#f7d7be" stroke="#4a2518" stroke-width="2"/>
+                <circle cx="25" cy="0" r="4.2" fill="#e5b394"/>
+                <!-- 頭の輪郭（茶色） -->
+                <ellipse cx="0" cy="0" rx="22" ry="19.5" fill="#8b5a36" stroke="#4a2518" stroke-width="2.2"/>
+                <!-- 顔の内側（肌色・ハート型の生え際） -->
+                <path d="M-17,3 C-17,-10 -6,-13 0,-6 C6,-13 17,-10 17,3 C17,13 9,18 0,18 C-9,18 -17,13 -17,3 Z" fill="#f7d7be" stroke="#4a2518" stroke-width="1.6"/>
+                <!-- 直線に閉じた目 -->
+                <line x1="-12.5" y1="3.5" x2="-5.5" y2="3.5" stroke="#4a2518" stroke-width="2.2" stroke-linecap="round"/>
+                <line x1="5.5" y1="3.5" x2="12.5" y2="3.5" stroke="#4a2518" stroke-width="2.2" stroke-linecap="round"/>
+                <!-- ピンクの頬 -->
+                <ellipse cx="-11" cy="8.5" rx="3.8" ry="2.2" fill="#f4979c" opacity="0.85"/>
+                <ellipse cx="11" cy="8.5" rx="3.8" ry="2.2" fill="#f4979c" opacity="0.85"/>
+                <!-- ω（オメガ）形の口 -->
+                <path d="M-5.5,9.5 C-5.5,13.2 -1,13.2 0,10.2 C1,13.2 5.5,13.2 5.5,9.5" fill="none" stroke="#4a2518" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </g>
+              <!-- 縦書き「おみくじ」札 -->
+              <rect x="125" y="178" width="30" height="66" rx="2" fill="#fffdf9" stroke="#4a2518" stroke-width="1.6"/>
+              <rect x="128" y="181" width="24" height="60" fill="none" stroke="#c93a30" stroke-width="1.2"/>
+              <text x="140" y="196" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#2b2623" font-family="serif">お</text>
+              <text x="140" y="211" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#2b2623" font-family="serif">み</text>
+              <text x="140" y="226" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#2b2623" font-family="serif">く</text>
+              <text x="140" y="240" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#2b2623" font-family="serif">じ</text>
+            </svg>
+          `;
+          return svgToDataUri(coverSvg);
+        }
+
+        const resultSvg = `
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 260">
+            <rect width="260" height="260" rx="16" fill="#faf4e6"/>
+            <circle cx="130" cy="120" r="82" fill="${color}" opacity="0.10"/>
+            <circle cx="130" cy="120" r="68" fill="#fffdf9" stroke="${color}" stroke-width="3"/>
+            <circle cx="130" cy="120" r="59" fill="none" stroke="#c89b3c" stroke-width="1.2" stroke-dasharray="3 3"/>
+            <!-- 梅のワンポイント -->
+            <circle cx="130" cy="42" r="6" fill="${color}" opacity="0.85"/>
+            <circle cx="121" cy="48" r="5" fill="${color}" opacity="0.6"/>
+            <circle cx="139" cy="48" r="5" fill="${color}" opacity="0.6"/>
+            <text x="130" y="135" text-anchor="middle" font-size="42" font-weight="bold" fill="${color}" font-family="serif" letter-spacing="4">${text}</text>
+            <text x="130" y="236" text-anchor="middle" font-size="12" fill="#6e645d" font-family="sans-serif">結果イラスト表示エリア（${text}）</text>
+          </svg>
+        `;
+        return svgToDataUri(resultSvg);
+      }
+
+      /**
+       * 画像を設定し、読み込み失敗時は無限ループを防ぎつつSVGプレースホルダーへ切り替える
+       */
+      function setImageSafely(imgEl, src, label, accentColor, isCover) {
+        const fallbackUri = buildPlaceholderDataUri(label, accentColor, isCover);
+
+        // 無限onerrorループ防止：フォールバック切替前に必ず this.onerror = null にする
+        imgEl.onerror = function () {
+          this.onerror = null;
+          this.src = fallbackUri;
+        };
+
+        if (!src) {
+          imgEl.onerror = null;
+          imgEl.src = fallbackUri;
+          return;
+        }
+        imgEl.src = src;
+      }
+
+      /**
+       * 重み付きランダムで運勢を1つ選ぶ
+       */
+      function pickFortune() {
+        const totalWeight = FORTUNES.reduce(function (sum, item) {
+          const w = Number(item.weight);
+          return sum + (w > 0 ? w : 0);
+        }, 0);
+
+        if (totalWeight <= 0) {
+          return FORTUNES[0];
+        }
+
+        let random = Math.random() * totalWeight;
+        for (let i = 0; i < FORTUNES.length; i++) {
+          const w = Number(FORTUNES[i].weight);
+          random -= (w > 0 ? w : 0);
+          if (random <= 0) {
+            return FORTUNES[i];
+          }
+        }
+        return FORTUNES[0];
+      }
+
+      /**
+       * X（旧Twitter）のシェアURLを生成
+       */
+      function buildShareUrl(fortune) {
+        const text = `${APP_CONFIG.title}の結果は【${fortune.label}】でした！\n「${fortune.headline}」\nラッキーアイテム：${fortune.luckyItem}\n`;
+        const url = APP_CONFIG.shareUrl || window.location.href;
+        const params = new URLSearchParams({
+          text: text,
+          url: url
+        });
+        if (APP_CONFIG.hashtags) {
+          params.set("hashtags", APP_CONFIG.hashtags);
+        }
+        return "https://twitter.com/intent/tweet?" + params.toString();
+      }
+
+      /**
+       * 結果画面を表示する
+       */
+      function showResult(fortune) {
+        resultBadge.textContent = fortune.label;
+        resultBadge.style.backgroundColor = fortune.color || "#c93a30";
+        resultHeadline.textContent = fortune.headline;
+        resultMessage.textContent = fortune.message;
+        resultLucky.textContent = fortune.luckyItem;
+
+        setImageSafely(resultImg, fortune.image, fortune.label, fortune.color, false);
+        btnShareX.href = buildShareUrl(fortune);
+
+        // 画面を結果へ切り替え
+        screenStart.classList.remove("is-active");
+        screenResult.classList.add("is-active");
+
+        // 大吉の時だけ特別カード演出＋豪華な紙吹雪を発動
+        if (fortune.isDaikichi) {
+          mainCard.classList.add("is-daikichi");
+          launchLuxuriousConfetti();
+        } else {
+          mainCard.classList.remove("is-daikichi");
+          stopConfetti();
+        }
+      }
+
+      /**
+       * 「おみくじを引く」ボタンクリック時の処理
+       */
+      function handleDraw() {
+        if (isDrawing) return;
+        isDrawing = true;
+        btnDraw.disabled = true;
+
+        // ボタンを隠して、おみくじ筒（13816.png）のシャカシャカ演出を開始
+        startControls.style.display = "none";
+        drawingStatus.classList.add("is-visible");
+        coverImg.classList.add("is-shaking");
+
+        // 約1.3秒後に結果を表示
+        drawTimeoutId = setTimeout(function () {
+          coverImg.classList.remove("is-shaking");
+          drawingStatus.classList.remove("is-visible");
+          startControls.style.display = "flex";
+          btnDraw.disabled = false;
+          isDrawing = false;
+          drawTimeoutId = null;
+
+          const fortune = pickFortune();
+          showResult(fortune);
+        }, 1300);
+      }
+
+      /**
+       * 「もう一度引く」ボタンクリック時の処理
+       */
+      function handleRetry() {
+        if (drawTimeoutId !== null) {
+          clearTimeout(drawTimeoutId);
+          drawTimeoutId = null;
+        }
+        isDrawing = false;
+        btnDraw.disabled = false;
+
+        stopConfetti();
+        mainCard.classList.remove("is-daikichi");
+        coverImg.classList.remove("is-shaking");
+        drawingStatus.classList.remove("is-visible");
+        startControls.style.display = "flex";
+
+        screenResult.classList.remove("is-active");
+        screenStart.classList.add("is-active");
+      }
+
+      // =========================================================================
+      // 大吉限定の豪華な紙吹雪エフェクト（Canvas描画・外部ライブラリ不使用）
+      // - 左右からの祝砲キャノン＋上部バースト＋約3.5秒の金箔＆花びらシャワー
+      // =========================================================================
+      const canvas = document.getElementById("confetti-canvas");
+      const ctx = canvas.getContext("2d");
+      let particles = [];
+      let animationId = null;
+      let confettiTimers = [];
+      let pendingWaves = 0;
+
+      const GOLD_COLORS = ["#ffd700", "#fff1a8", "#e6b422", "#d4af37"];
+      const ACCENT_COLORS = ["#e63946", "#ffb7c5", "#ffffff", "#ffe4e1"];
+
+      function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+      }
+
+      /**
+       * 紙吹雪のアニメーションと予約タイマーをすべて停止・クリア
+       */
+      function stopConfetti() {
+        for (let i = 0; i < confettiTimers.length; i++) {
+          clearTimeout(confettiTimers[i]);
+        }
+        confettiTimers = [];
+        pendingWaves = 0;
+
+        if (animationId !== null) {
+          cancelAnimationFrame(animationId);
+          animationId = null;
+        }
+        particles = [];
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+
+      function createParticle(x, y, vx, vy, shape) {
+        const isGold = Math.random() < 0.6;
+        const color = isGold
+          ? GOLD_COLORS[Math.floor(Math.random() * GOLD_COLORS.length)]
+          : ACCENT_COLORS[Math.floor(Math.random() * ACCENT_COLORS.length)];
+
+        return {
+          x: x,
+          y: y,
+          vx: vx,
+          vy: vy,
+          size: shape === "star" ? 6 + Math.random() * 6 : 7 + Math.random() * 8,
+          aspect: shape === "ribbon" ? 0.45 + Math.random() * 0.35 : 1,
+          color: color,
+          isGold: isGold,
+          shape: shape, // "ribbon" | "star" | "petal"
+          rotation: Math.random() * Math.PI * 2,
+          vr: (Math.random() - 0.5) * 0.18,
+          tilt: Math.random() * Math.PI * 2,
+          vtilt: 0.08 + Math.random() * 0.14,
+          swayPhase: Math.random() * Math.PI * 2,
+          swaySpeed: 0.03 + Math.random() * 0.04,
+          gravity: shape === "petal" ? 0.065 : 0.11,
+          drag: 0.985,
+          opacity: 1,
+          life: 0,
+          maxLife: 160 + Math.random() * 110
+        };
+      }
+
+      function spawnBurst(originX, originY, count, angleMin, angleMax, speedMin, speedMax) {
+        const shapes = ["ribbon", "ribbon", "petal", "star"];
+        for (let i = 0; i < count; i++) {
+          const angle = angleMin + Math.random() * (angleMax - angleMin);
+          const speed = speedMin + Math.random() * (speedMax - speedMin);
+          const shape = shapes[Math.floor(Math.random() * shapes.length)];
+          particles.push(
+            createParticle(originX, originY, Math.cos(angle) * speed, Math.sin(angle) * speed, shape)
+          );
+        }
+      }
+
+      function spawnGoldenRain(count) {
+        const shapes = ["ribbon", "ribbon", "star", "petal"];
+        for (let i = 0; i < count; i++) {
+          const x = Math.random() * canvas.width;
+          const y = -15 - Math.random() * 70;
+          const vx = (Math.random() - 0.5) * 2.2;
+          const vy = 1.6 + Math.random() * 2.6;
+          const shape = shapes[Math.floor(Math.random() * shapes.length)];
+          particles.push(createParticle(x, y, vx, vy, shape));
+        }
+      }
+
+      function launchLuxuriousConfetti() {
+        try {
+          stopConfetti();
+          resizeCanvas();
+
+          const w = canvas.width;
+          const h = canvas.height;
+
+          // 第1波：左右下からの祝砲キャノン＋上部中央バースト
+          spawnBurst(0, h * 0.92, 46, -Math.PI * 0.44, -Math.PI * 0.16, 10, 18);
+          spawnBurst(w, h * 0.92, 46, -Math.PI * 0.84, -Math.PI * 0.56, 10, 18);
+          spawnBurst(w * 0.5, h * 0.12, 32, Math.PI * 0.1, Math.PI * 0.9, 3, 9);
+
+          // 第2波：約3.5秒かけて断続的に降る金箔・4点星・花びらシャワー
+          const waveDelays = [350, 850, 1400, 2000, 2650, 3300];
+          pendingWaves = waveDelays.length;
+
+          waveDelays.forEach(function (delay, idx) {
+            const timerId = setTimeout(function () {
+              pendingWaves = Math.max(0, pendingWaves - 1);
+              spawnGoldenRain(idx < 3 ? 22 : 14);
+            }, delay);
+            confettiTimers.push(timerId);
+          });
+
+          animateConfetti();
+        } catch (err) {
+          console.error("Confetti error:", err);
+        }
+      }
+
+      function drawParticle(p) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rotation);
+        ctx.globalAlpha = Math.max(0, p.opacity);
+
+        if (p.shape === "ribbon") {
+          const scaleY = Math.cos(p.tilt);
+          const rw = p.size;
+          const rh = p.size * p.aspect;
+          ctx.scale(1, Math.max(0.15, Math.abs(scaleY)));
+          ctx.fillStyle = (p.isGold && Math.abs(scaleY) < 0.35) ? "#fffce0" : p.color;
+          ctx.fillRect(-rw / 2, -rh / 2, rw, rh);
+        } else if (p.shape === "star") {
+          const outer = p.size * 0.65;
+          const inner = outer * 0.28;
+          ctx.fillStyle = p.isGold ? "#fff5b8" : p.color;
+          ctx.beginPath();
+          for (let i = 0; i < 8; i++) {
+            const r = i % 2 === 0 ? outer : inner;
+            const a = (i * Math.PI) / 4;
+            const px = Math.cos(a) * r;
+            const py = Math.sin(a) * r;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          const r = p.size * 0.55;
+          ctx.scale(1, Math.max(0.35, Math.abs(Math.cos(p.tilt))));
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.moveTo(0, -r);
+          ctx.bezierCurveTo(r * 0.9, -r * 0.6, r * 0.9, r * 0.6, 0, r);
+          ctx.bezierCurveTo(-r * 0.9, r * 0.6, -r * 0.9, -r * 0.6, 0, -r);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      function animateConfetti() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const nextParticles = [];
+
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          p.life++;
+          p.vx *= p.drag;
+          p.vy = p.vy * p.drag + p.gravity;
+          p.swayPhase += p.swaySpeed;
+
+          p.x += p.vx + Math.sin(p.swayPhase) * 0.7;
+          p.y += p.vy;
+          p.rotation += p.vr;
+          p.tilt += p.vtilt;
+
+          if (p.life > p.maxLife * 0.72 || p.y > canvas.height * 0.86) {
+            p.opacity -= 0.022;
+          }
+
+          if (p.opacity > 0 && p.y < canvas.height + 40) {
+            drawParticle(p);
+            nextParticles.push(p);
+          }
+        }
+
+        particles = nextParticles;
+
+        if (particles.length > 0 || pendingWaves > 0) {
+          animationId = requestAnimationFrame(animateConfetti);
+        } else {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          animationId = null;
+        }
+      }
+
+      // =========================================================================
+      // 初期化処理（DOM読み込み済みのため即時実行）
+      // =========================================================================
+      function init() {
+        try {
+          document.title = APP_CONFIG.title;
+          uiTitle.textContent = APP_CONFIG.title;
+          uiSubtitle.textContent = APP_CONFIG.subtitle;
+          uiCredit.textContent = APP_CONFIG.credit;
+
+          setImageSafely(coverImg, APP_CONFIG.coverImage, "おみくじ", "#c93a30", true);
+
+          btnDraw.addEventListener("click", handleDraw);
+          btnRetry.addEventListener("click", handleRetry);
+          window.addEventListener("resize", resizeCanvas);
+          resizeCanvas();
+        } catch (err) {
+          console.error("Init error:", err);
+        }
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
